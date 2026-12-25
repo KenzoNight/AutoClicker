@@ -1,0 +1,51 @@
+name: Release
+
+# Every push to main builds Agalar911_Autoclicker.exe the way build_release.bat does and publishes it as
+# the next version (v1.0.1, v1.0.2 and so on), with the commits since the last release as notes.
+# README and workflow changes don't make a release; "Run workflow" on the Actions tab makes one by hand.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "LICENSE", ".github/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # tags, for the next version and the change list
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Build
+        run: |
+          pip install -r requirements.txt pyinstaller
+          python -m PyInstaller --clean --noconsole --onefile --icon=folder.ico --name Agalar911_Autoclicker src/main.py
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
+          if [ -z "$last" ]; then
+            next=v1.0.0
+            changes="- First release."
+          else
+            next=$(echo "$last" | awk -F. '{ printf "%s.%s.%d", $1, $2, $3 + 1 }')
+            changes=$(git log --no-merges --format='- %s' "$last..HEAD")
+          fi
+          echo "${changes:-No code changes, just a rebuild.}" > notes.md
+          gh release create "$next" dist/Agalar911_Autoclicker.exe --target "$GITHUB_SHA" --title "$next" --notes-file notes.md
